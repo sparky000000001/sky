@@ -1,0 +1,68 @@
+# 应用配置
+app:
+  name: "Virtual Companion"
+  version: "0.1.0"
+  debug: false
+
+# AI模型配置
+ai:
+  # 使用本地模型还是API: "local" 或 "api"
+  mode: "api"
+  
+  # API配置
+  api:
+    provider: "openai"  # openai, zhipu, qwen, 等
+    api_key: "your-api-key"
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4"
+    temperature: 0.8
+    max_tokens: 2000
+  
+  # 本地模型配置
+  local:
+    model_path: "data/models/local_model"
+    device: "cpu"  # cpu 或 cuda
+
+# 角色配置
+companion:
+  # 默认角色类型: friend, partner, lover, family
+  default_role: "friend"
+  
+  # 默认人格特征 (大五人格)
+  personality:
+    openness: 0.7            # 开放性
+    conscientiousness: 0.6   # 尽责性
+    extraversion: 0.5        # 外向性
+    agreeableness: 0.5       # 宜人性
+    neuroticism: 0.3         # 神经质
+  
+  # 情感系统配置
+  emotion:
+    enabled: true
+    intensity: 0.7           # 情感强度 (0-1)
+    decay_rate: 0.1          # 情感衰减速率
+
+# 记忆系统
+memory:
+  enabled: true
+  storage_path: "data/memories"
+  max_history: 1000          # 最大历史消息数
+  summary_interval: 50       # 每N条消息生成一次摘要
+
+# 硬件配置
+hardware:
+  camera:
+    enabled: false
+    device_id: 0
+    fps: 30
+    resolution: [640, 480]
+  
+  microphone:
+    enabled: false
+    sample_rate: 16000
+
+# API服务器
+server:
+  host: "0.0.0.0"
+  port: 8000
+  cors_origins: ["*"]
