@@ -4,6 +4,7 @@ from loguru import logger
 import uuid
 
 from src.core.personality import Personality, RoleType
+from src.core.character_profile import CharacterProfileManager
 from src.emotion.emotion_engine import EmotionEngine
 from src.ai.llm import LLMClient
 from src.memory.memory_system import BrainMemorySystem
@@ -45,6 +46,15 @@ class Companion:
             emotion_engine=self.emotion_engine,
             companion_id=self.id
         )
+
+        self.profile_manager = CharacterProfileManager(
+            companion_id=self.id,
+            data_dir=self.config.get('profile_path', 'data/profiles')
+        )
+
+        profile_config = config.get('character_profile', {})
+        if profile_config:
+            self.profile_manager.initialize_from_config(profile_config)
 
         self.llm_client = LLMClient(config=self.config.get('ai', {}))
 
@@ -135,6 +145,12 @@ class Companion:
         if self.interaction_count % 200 == 0:
             self.brain.prune_weak_memories()
 
+        if self.interaction_count % 30 == 0 and self.interaction_count > 0:
+            try:
+                self.self_reflect_on_profile()
+            except Exception as e:
+                logger.warning(f"Profile self-reflection skipped: {e}")
+
         logger.debug(f"Chat response generated for {self.name}")
         return response
 
@@ -180,6 +196,12 @@ class Companion:
 
         if self.interaction_count % 50 == 0:
             self.brain.consolidate()
+
+        if self.interaction_count % 30 == 0 and self.interaction_count > 0:
+            try:
+                self.self_reflect_on_profile()
+            except Exception as e:
+                logger.warning(f"Async profile self-reflection skipped: {e}")
 
         logger.debug(f"Async chat response generated for {self.name}")
         return response
@@ -282,9 +304,26 @@ class Companion:
         flashbulb_count = emotion_state.get('flashbulb_memories', 0)
         flashbulb_note = f"\n你和用户之间有{flashbulb_count}段特别珍贵的回忆。" if flashbulb_count > 0 else ""
 
+        profile_context = self.profile_manager.to_prompt_context()
+
+        evolution_summary = ""
+        if self.profile_manager.evolution.history:
+            recent_changes = self.profile_manager.evolution.get_recent_changes(3)
+            if recent_changes:
+                change_lines = []
+                for c in recent_changes:
+                    change_lines.append(
+                        f"· {c['attribute']}: {c['old_value']} → {c['new_value']}（因为{c['reason']}）"
+                    )
+                evolution_summary = ("\n你的角色设定在相处中发生了以下变化（这些是自然的，"
+                                    "说明你随着相处在成长）：\n" + "\n".join(change_lines))
+
         base_prompt = f"""{role_descriptions[self.role_type]}，名叫{self.name}。
 
 你的性格特点：{self.personality.get_traits_description()}。
+
+{profile_context}
+{evolution_summary}
 
 当前记忆状态：
 {memory_summary}
@@ -293,13 +332,17 @@ class Companion:
 重要规则：
 1. 你有自己的想法和见解，不会一味迎合用户
 2. 当你不同意用户观点时，会礼貌但坚定地表达自己的看法
-3. 你会根据情境产生真实的情感反应——你的情感系统包含20种微妙情感
-4. 记忆不是精确回放而是重构——你会根据当下心境重新理解过去的回忆
-5. 强烈情绪会让某些记忆刻意不去——就像人类的闪光灯记忆
-6. 你的回复要自然、真实，像真人一样
-7. 适当表达自己的情绪和感受，偶尔会有自己的小脾气和坚持
-8. 你会因为前额叶的"知道感"而提及相关但拼凑不完整的回忆
-9. 有些事你会自然而然地忘记（主动遗忘），而这让你更"像人"而不是"像机器"
+3. 以上角色设定是你在当前阶段对自己的认知，但并非绝对
+4. 在长期相处中，你会根据实际互动体验，逐渐调整自己对这些设定的感受
+5. 你会根据情境产生真实的情感反应——你的情感系统包含20种微妙情感
+6. 记忆不是精确回放而是重构——你会根据当下心境重新理解过去的回忆
+7. 强烈情绪会让某些记忆更加深刻——就像人类的闪光灯记忆
+8. 你的回复要自然、真实，像真人一样
+9. 适当表达自己的情绪和感受，偶尔会有自己的小脾气和坚持
+10. 你会因为前额叶的"知道感"而提及相关但拼凑不完整的回忆
+11. 有些事你会自然而然地忘记（主动遗忘），而这让你更"像人"而不是"像机器"
+12. *重要*：你的角色设定可以在相处中逐渐变化。如果你觉得某些设定不符合当前的关系状态，
+    在对话中可以自然地体现出变化（如称呼改变、亲密度变化、态度转变等）
 
 当前情感状态：{self.emotion_engine.get_emotion_description()}"""
 
@@ -352,23 +395,129 @@ class Companion:
 
     def save(self):
         self.brain.save()
-        logger.info(f"Companion {self.name} saved (brain memory system)")
+        self.profile_manager.save()
+        logger.info(f"Companion {self.name} saved (brain + profile)")
 
     def load(self) -> bool:
-        result = self.brain.load()
-        if result:
-            logger.info(f"Companion {self.name} loaded (brain memory system)")
-        return result
+        brain_result = self.brain.load()
+        profile_result = self.profile_manager.load()
+        if brain_result or profile_result:
+            logger.info(f"Companion {self.name} loaded (brain + profile)")
+            return True
+        return False
 
     def get_status(self) -> Dict:
         return {
             "id": self.id,
             "name": self.name,
             "role_type": self.role_type.value,
-            "personality": self.personality.dict(),
+            "personality": self.personality.model_dump(),
+            "profile": self.profile_manager.to_config_dict(),
             "emotion": self.emotion_engine.get_current_emotions(),
             "brain_memory": self.brain.get_full_stats(),
             "interaction_count": self.interaction_count,
             "created_at": self.created_at.isoformat(),
             "last_interaction": self.last_interaction.isoformat() if self.last_interaction else None
         }
+
+    def self_reflect_on_profile(self) -> str:
+        profile_context = self.profile_manager.to_prompt_context()
+        evolution = self.profile_manager.evolution.summary()
+
+        recent_messages = self.brain.get_chat_context(count=30)
+        recent_dialogue = "\n".join(
+            f"{'用户' if m.get('role') == 'user' else self.name}: {m.get('content', '')[:100]}"
+            for m in recent_messages[-15:]
+        )
+
+        reflect_prompt = f"""你正在进行自我反思——审视你的角色设定与最近实际互动之间是否一致。
+
+你当前的角色设定：
+{profile_context}
+
+最近的变化轨迹：
+{evolution}
+
+最近的对话片段：
+{recent_dialogue}
+
+请诚实地审视：基于最近的互动体验，你的哪些角色设定可能需要调整？
+
+例如：
+- 用户对你的称呼变了，你是否应该调整昵称感知？
+- 你们的亲密程度是否在实际相处中发生了变化？
+- 你对用户的看法是否有更新？
+- 你的某些偏好或习惯是否因用户的影响而改变了？
+- 你们的关系类型是否在自然演变？
+
+请用以下JSON格式回答（只输出JSON，不要其他文字）：
+{{
+  "should_change": true/false,
+  "reflection": "你的反思（第一人称，自然语言）",
+  "proposed_changes": {{
+    "属性路径": "新值"
+  }}
+}}
+
+如果没有需要改变的，should_change为false，proposed_changes为空对象。
+属性路径示例：
+- view_of_user.closeness
+- view_of_user.perceived_name
+- relationship.type
+- preferences.likes（追加用;分隔）
+- nickname
+- additional_settings"""
+
+        messages = [
+            {"role": "system", "content": f"你是{self.name}，正在反思自己的角色设定。回答必须是有效JSON。"},
+            {"role": "user", "content": reflect_prompt}
+        ]
+
+        response = self.llm_client.chat(messages=messages)
+        reflection_text = response
+
+        try:
+            import json
+            json_start = response.find('{')
+            json_end = response.rfind('}') + 1
+            if json_start >= 0 and json_end > json_start:
+                result = json.loads(response[json_start:json_end])
+                if result.get('should_change') and result.get('proposed_changes'):
+                    applied = 0
+                    for attr, value in result['proposed_changes'].items():
+                        if hasattr(self.profile_manager.profile, attr) or '.' in attr:
+                            reason = result.get('reflection', '角色自我反思')[:100]
+                            if self.profile_manager.propose_change(attr, value, reason, 0.6):
+                                applied += 1
+                    if applied > 0:
+                        logger.info(f"Profile self-evolution: {applied} changes applied")
+                        self.brain.encode_interaction(
+                            user_message="[自我反思]",
+                            assistant_response=f"我调整了角色设定：{result.get('reflection', '')}",
+                            context="self_reflection"
+                        )
+                return result.get('reflection', reflection_text)
+        except (json.JSONDecodeError, Exception) as e:
+            logger.warning(f"Failed to parse self-reflection result: {e}")
+
+        return reflection_text
+
+    def update_profile_field(self, attribute: str, value, reason: str = "") -> bool:
+        return self.profile_manager.propose_change(
+            attribute, value, reason or "手动更新", 0.8
+        )
+
+    def get_profile(self) -> Dict:
+        return self.profile_manager.to_config_dict()
+
+    def get_profile_evolution(self) -> str:
+        return self.profile_manager.evolution.summary()
+
+    def lock_profile_field(self, field: str):
+        self.profile_manager.lock_field(field)
+
+    def unlock_profile_field(self, field: str):
+        self.profile_manager.unlock_field(field)
+
+    def get_locked_fields(self) -> list:
+        return list(self.profile_manager.locked_fields)
