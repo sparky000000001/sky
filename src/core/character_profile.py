@@ -112,6 +112,8 @@ class CharacterProfileManager:
         self.profile = CharacterProfile()
         self.evolution = ProfileEvolution()
         self.locked_fields: set = set()
+        self.relationship_initialized = False
+        self.relationship_locked_for_user = False
         os.makedirs(data_dir, exist_ok=True)
 
     def initialize_from_config(self, config: Dict[str, Any]):
@@ -135,6 +137,8 @@ class CharacterProfileManager:
         rel_cfg = config.get('relationship')
         if rel_cfg:
             p.relationship = Relationship(**rel_cfg)
+            self.relationship_initialized = True
+            self.relationship_locked_for_user = True
 
         p.additional_settings = config.get('additional_settings', '')
         p.self_description = config.get('self_description', '')
@@ -150,9 +154,13 @@ class CharacterProfileManager:
         return field in self.locked_fields
 
     def propose_change(self, attribute: str, new_value: Any, reason: str,
-                       confidence: float = 0.5) -> bool:
+                       confidence: float = 0.5, is_autonomous: bool = False) -> bool:
         if self.is_locked(attribute):
             logger.debug(f"Evolution blocked: '{attribute}' is locked")
+            return False
+
+        if attribute.startswith('relationship') and self.relationship_locked_for_user and not is_autonomous:
+            logger.debug(f"Relationship change blocked: user cannot modify, autonomous only")
             return False
 
         old_value = self._get_attr_value(attribute)
@@ -165,6 +173,21 @@ class CharacterProfileManager:
         logger.info(f"Profile evolved: {attribute}: {old_value} → {new_value} "
                     f"(confidence: {confidence:.2f}, reason: {reason})")
         return True
+
+    def user_set_relationship(self, rel_cfg: Dict[str, Any]) -> bool:
+        if self.relationship_initialized:
+            logger.warning("Relationship already initialized, user cannot set again")
+            return False
+        self.profile.relationship = Relationship(**rel_cfg)
+        self.relationship_initialized = True
+        self.relationship_locked_for_user = True
+        logger.info("Relationship set by user (one-time only)")
+        return True
+
+    def autonomous_update_relationship(self, attribute: str, value: Any, reason: str) -> bool:
+        if not self.relationship_initialized:
+            return False
+        return self.propose_change(attribute, value, reason, 0.6, is_autonomous=True)
 
     def _get_attr_value(self, attribute: str) -> Any:
         parts = attribute.split('.')
@@ -303,6 +326,8 @@ class CharacterProfileManager:
             'profile': self.profile.model_dump(),
             'evolution_history': self.evolution.history,
             'locked_fields': list(self.locked_fields),
+            'relationship_initialized': self.relationship_initialized,
+            'relationship_locked_for_user': self.relationship_locked_for_user,
         }
         with open(save_path, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -319,6 +344,8 @@ class CharacterProfileManager:
         self.evolution = ProfileEvolution()
         self.evolution.history = data.get('evolution_history', [])
         self.locked_fields = set(data.get('locked_fields', []))
+        self.relationship_initialized = data.get('relationship_initialized', False)
+        self.relationship_locked_for_user = data.get('relationship_locked_for_user', False)
         logger.info(f"Profile loaded from {load_path}")
         return True
 

@@ -35,6 +35,7 @@ from src.memory.amygdala import Amygdala
 from src.memory.basal_ganglia import BasalGanglia
 from src.memory.consolidation import ConsolidationEngine
 from src.memory.microglia import Microglia
+from src.memory.event_memory import EventMemoryStore
 from src.emotion.emotion_engine import EmotionEngine
 
 
@@ -58,6 +59,7 @@ class BrainMemorySystem:
         self.amygdala = Amygdala()
         self.basal_ganglia = BasalGanglia()
         self.microglia = Microglia()
+        self.event_store = EventMemoryStore(companion_id)
 
         self.emotion_engine = emotion_engine
 
@@ -97,7 +99,15 @@ class BrainMemorySystem:
     def encode_interaction(self,
                            user_message: str,
                            assistant_response: str,
-                           context: str = "conversation") -> str:
+                           context: str = "conversation",
+                           mood_valence: float = 0.5,
+                           mood_arousal: float = 0.5,
+                           mood_label: str = "中性",
+                           weather_condition: str = "",
+                           weather_description: str = "",
+                           feeling_label: str = "",
+                           feeling_intensity: float = 0.0,
+                           feeling_description: str = "") -> str:
         """
         编码一次交互 —— 完整的记忆编码流水线
 
@@ -185,6 +195,22 @@ class BrainMemorySystem:
 
         if len(self.message_history) > 500:
             self.message_history = self.message_history[-300:]
+
+        self.event_store.create_event(
+            content=f"用户: {user_message}\n回复: {assistant_response}",
+            event_type=context,
+            mood_valence=mood_valence,
+            mood_arousal=mood_arousal,
+            mood_label=mood_label,
+            weather_condition=weather_condition,
+            weather_description=weather_description,
+            feeling_label=feeling_label,
+            feeling_intensity=feeling_intensity,
+            feeling_description=feeling_description,
+            importance=emotional_priority,
+            emotional_salience=emotional_priority,
+            context=context,
+        )
 
         logger.debug(f"交互编码完成: {mem_id} (情绪优先级: {emotional_priority:.2f})")
         return mem_id
@@ -377,6 +403,7 @@ class BrainMemorySystem:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
         logger.info(f"脑记忆系统已保存: {filepath}")
+        self.event_store.save()
 
     def load(self, directory: str = "data/memories") -> bool:
         import json
@@ -384,6 +411,7 @@ class BrainMemorySystem:
 
         filepath = os.path.join(directory, f"{self.companion_id}_brain.json")
         if not os.path.exists(filepath):
+            self.event_store.load()
             return False
 
         with open(filepath, 'r', encoding='utf-8') as f:
@@ -393,6 +421,8 @@ class BrainMemorySystem:
         self.access_records = data.get("access_records", {})
         self.repetition_counts = data.get("repetition_counts", {})
         self.emotional_weights = data.get("emotional_weights", {})
+
+        self.event_store.load()
 
         logger.info(f"脑记忆系统已加载: {len(self.message_history)} 条消息")
         return True
@@ -412,5 +442,30 @@ class BrainMemorySystem:
             "basal_ganglia": self.basal_ganglia.get_stats(),
             "consolidation": self.consolidation.get_stats(),
             "microglia": self.microglia.get_stats(),
-            "message_count": len(self.message_history)
+            "message_count": len(self.message_history),
+            "events": {
+                "total": self.event_store.get_event_count(),
+                "mood_distribution": self.event_store.get_mood_distribution(),
+                "feeling_distribution": self.event_store.get_feeling_distribution(),
+            },
         }
+
+    def get_events_by_mood(self, mood_label: str, limit: int = 50) -> List[Dict]:
+        events = self.event_store.get_events_by_mood(mood_label, limit)
+        return [e.to_dict() for e in events]
+
+    def get_events_by_feeling(self, feeling_label: str, limit: int = 50) -> List[Dict]:
+        events = self.event_store.get_events_by_feeling(feeling_label, limit)
+        return [e.to_dict() for e in events]
+
+    def get_recent_events(self, count: int = 20) -> List[Dict]:
+        events = self.event_store.get_recent_events(count)
+        return [e.to_dict() for e in events]
+
+    def get_events_with_strong_feelings(self, min_intensity: float = 0.6, limit: int = 20) -> List[Dict]:
+        events = self.event_store.get_events_with_strong_feelings(min_intensity, limit)
+        return [e.to_dict() for e in events]
+
+    def get_events_by_valence(self, min_valence: float, max_valence: float, limit: int = 50) -> List[Dict]:
+        events = self.event_store.get_events_by_valence_range(min_valence, max_valence, limit)
+        return [e.to_dict() for e in events]

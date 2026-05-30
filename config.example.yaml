@@ -97,6 +97,12 @@ memory:
   max_history: 1000          # 最大历史消息数
   summary_interval: 50       # 每N条消息生成一次摘要
 
+# 天气与位置服务
+weather:
+  enabled: true
+  cache_ttl: 600  # 缓存有效期（秒），600=10分钟
+  language: "zh"
+
 # 硬件配置
 hardware:
   camera:
@@ -108,6 +114,58 @@ hardware:
   microphone:
     enabled: false
     sample_rate: 16000
+
+# 语音合成 (TTS) —— 角色语音输出
+tts:
+  backend: "edge"           # 后端: edge(免费Edge-TTS) / azure(Azure) / openai(OpenAI)
+  voice: "zh-CN-XiaoxiaoNeural"  # 默认声音（会被角色画像中的声音设定覆盖）
+  speed: 1.0                # 语速倍率 (0.5-2.0)
+  pitch: "+0Hz"             # 音调偏移
+  volume: "+0%"             # 音量偏移
+  azure_key: ""             # Azure 语音服务密钥
+  azure_region: "eastasia"  # Azure 区域
+  openai_api_key: ""        # OpenAI API密钥
+  openai_base_url: "https://api.openai.com/v1"
+  openai_model: "tts-1"
+  openai_voice: "alloy"
+
+# 语音识别 (STT) —— 用户语音输入
+stt:
+  backend: "whisper_local"  # 后端: whisper_local(本地) / whisper_api(OpenAI) / azure
+  model_size: "base"        # Whisper模型大小: tiny/base/small/medium/large
+  language: "zh"            # 识别语言
+  sample_rate: 16000
+  device: "cpu"             # cpu 或 cuda
+  openai_api_key: ""
+  openai_base_url: "https://api.openai.com/v1"
+  azure_key: ""
+  azure_region: "eastasia"
+  # 语音活动检测参数
+  energy_threshold: 300
+  pause_threshold: 1.5
+  phrase_threshold: 0.3
+  non_speaking_duration: 0.5
+
+# 语音交互通用配置
+voice:
+  subtitle_enabled: false   # 字幕默认关闭（需主动开启 /subtitle）
+
+# 微信接入
+wechat:
+  backend: "wechaty"        # 后端: wechaty(推荐) / callback(自定义回调)
+  wechaty_token: ""         # Wechaty token（需在 wechaty.js.org 获取）
+  wechaty_endpoint: ""      # Wechaty 服务端点
+  puppet: "wechaty-puppet-wechat"  # Puppet 类型
+  auto_reply: true          # 自动回复
+  reply_to_self: false      # 是否回复自己的消息
+  allowed_users: []         # 白名单用户ID（空=所有人）
+  allowed_groups: []        # 白名单群聊ID（空=所有群）
+  blocked_users: []         # 黑名单用户ID
+  max_reply_length: 500     # 最大回复长度
+  image_recognition: false  # 图片识别（需要额外配置）
+  voice_to_text: false      # 微信语音转文字
+  text_to_voice: false      # 回复转语音发送
+  reply_delay: 0.0          # 回复延迟（秒）
 
 # API服务器
 server:
